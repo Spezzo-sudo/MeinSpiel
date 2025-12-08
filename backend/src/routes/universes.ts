@@ -17,7 +17,7 @@ import {
   getPlayerInUniverse,
   serializeUniverse,
 } from '../game/universeService';
-import { UNIVERSE_SPEEDS } from '../game/gameConfig';
+import { logger } from '../logger';
 import { prisma } from '../db';
 
 const router = Router();
@@ -34,6 +34,15 @@ const createUniverseSchema = z.object({
 });
 
 // =============================================================================
+// HELPERS
+// =============================================================================
+
+const handleError = (error: unknown, message: string, res: Response) => {
+  logger.error({ error }, message);
+  res.status(500).json({ error: 'Internal server error' });
+};
+
+// =============================================================================
 // ROUTES
 // =============================================================================
 
@@ -46,7 +55,7 @@ router.get('/', async (_req: Request, res: Response) => {
     const universes = await listUniverses();
     res.json({ universes });
   } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
+    handleError(error, 'Failed to list universes', res);
   }
 });
 
@@ -74,7 +83,7 @@ router.post(
 
       res.status(201).json({ universe: serializeUniverse(result.universe) });
     } catch (error) {
-      res.status(500).json({ error: 'Internal server error' });
+      handleError(error, 'Failed to create universe', res);
     }
   }
 );
@@ -96,7 +105,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 
     res.json({ universe: result.universe });
   } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
+    handleError(error, 'Failed to fetch universe', res);
   }
 });
 
@@ -125,7 +134,7 @@ router.post('/:id/join', authRequired, async (req: AuthenticatedRequest, res: Re
 
     res.status(201).json(result.result);
   } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
+    handleError(error, 'Failed to join universe', res);
   }
 });
 
@@ -146,7 +155,7 @@ router.post('/:id/leave', authRequired, async (req: AuthenticatedRequest, res: R
 
     res.status(204).send();
   } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
+    handleError(error, 'Failed to leave universe', res);
   }
 });
 
@@ -167,7 +176,7 @@ router.get('/:id/player', authRequired, async (req: AuthenticatedRequest, res: R
 
     res.json({ player: result.player });
   } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
+    handleError(error, 'Failed to fetch player data', res);
   }
 });
 
@@ -184,7 +193,7 @@ router.get('/:id/player', authRequired, async (req: AuthenticatedRequest, res: R
  * Returns all islands within the specified rectangle.
  * Maximum viewport size is 200x200 to prevent database overload.
  */
-router.get('/:id/map', authRequired, async (req: Request, res: Response) => {
+router.get('/:id/map', authRequired, async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   const minX = Number(req.query.minX) || 0;
   const maxX = Number(req.query.maxX) || 100;
@@ -206,6 +215,20 @@ router.get('/:id/map', authRequired, async (req: Request, res: Response) => {
   }
 
   try {
+    const universe = await prisma.universe.findUnique({ where: { id } });
+    if (!universe) {
+      return res.status(404).json({ error: 'Universe not found' });
+    }
+
+    const player = await prisma.player.findUnique({
+      where: { userId_universeId: { userId: req.userId!, universeId: id } },
+      select: { id: true },
+    });
+
+    if (!player) {
+      return res.status(404).json({ error: 'Not a member of this universe' });
+    }
+
     const islands = await prisma.island.findMany({
       where: {
         universeId: id,
@@ -247,8 +270,7 @@ router.get('/:id/map', authRequired, async (req: Request, res: Response) => {
       count: islands.length,
     });
   } catch (error) {
-    console.error('Map fetch error:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    handleError(error, 'Failed to fetch map viewport', res);
   }
 });
 
