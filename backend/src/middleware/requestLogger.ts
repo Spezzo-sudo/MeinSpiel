@@ -24,11 +24,11 @@ const httpLogger = pinoHttp({
 });
 
 export const requestLoggerMiddleware: express.RequestHandler = (req, res, next) => {
-  httpLogger(req, res, (err) => {
+  httpLogger(req, res, () => {
     const reqWithId = req as RequestWithId;
     if (reqWithId.id) {
       res.setHeader('X-Request-Id', reqWithId.id);
     }
-    next(err);
+    next();
   });
 };
