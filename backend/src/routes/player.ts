@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { authRequired, AuthenticatedRequest } from '../middleware/auth';
 import { validate } from '../middleware/validation';
 import { prisma } from '../db';
-import { getPlayerResources, syncResources } from '../game/resourceService';
+import { getPlayerResources } from '../game/resourceService';
 import {
   getIslandBuildings,
   startConstruction,
@@ -18,8 +18,14 @@ import {
   processCompletedConstructions,
 } from '../game/buildingService';
 import { BUILDINGS, type BuildingType } from '../game/gameConfig';
+import { logger } from '../logger';
 
 const router = Router();
+
+const handleUnexpectedError = (error: unknown, res: Response, message: string) => {
+  logger.error({ error }, message);
+  res.status(500).json({ error: 'Internal server error' });
+};
 
 // All routes require authentication
 router.use(authRequired);
@@ -105,7 +111,7 @@ router.get('/:universeId', async (req: AuthenticatedRequest, res: Response) => {
       completedBuildings: completed.completed,
     });
   } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
+    handleUnexpectedError(error, res, 'Failed to load player overview');
   }
 });
 
@@ -135,7 +141,7 @@ router.get('/:universeId/resources', async (req: AuthenticatedRequest, res: Resp
 
     res.json({ resources });
   } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
+    handleUnexpectedError(error, res, 'Failed to load resources');
   }
 });
 
@@ -198,7 +204,7 @@ router.get('/:universeId/islands/:islandId', async (req: AuthenticatedRequest, r
       buildings: buildingsResult.buildings,
     });
   } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
+    handleUnexpectedError(error, res, 'Failed to load island data');
   }
 });
 
@@ -260,7 +266,7 @@ router.post(
         resources: 'error' in resources ? null : resources,
       });
     } catch (error) {
-      res.status(500).json({ error: 'Internal server error' });
+      handleUnexpectedError(error, res, 'Failed to start construction');
     }
   }
 );
@@ -295,7 +301,7 @@ router.get('/:universeId/build-queue', async (req: AuthenticatedRequest, res: Re
       completed: completed.completed,
     });
   } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
+    handleUnexpectedError(error, res, 'Failed to load build queue');
   }
 });
 
@@ -341,7 +347,7 @@ router.delete('/:universeId/build-queue/:queueId', async (req: AuthenticatedRequ
       resources: 'error' in resources ? null : resources,
     });
   } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
+    handleUnexpectedError(error, res, 'Failed to cancel construction');
   }
 });
 
