@@ -759,12 +759,14 @@ export const COMBAT_CONFIG = {
 // =============================================================================
 
 export const MAP_CONFIG = {
-  islandsPerSector: 200,
-  sectorsCount: 9,
+  // Map size (X/Y coordinate system from 0 to MAP_SIZE)
+  mapSize: 1000,
 
-  // Distance formula: |sector1-sector2| * sectorDistance + |island1-island2| * islandDistance
-  sectorDistance: 1000,
-  islandDistance: 10,
+  // Number of archipelagos (island clusters)
+  clusterCount: 15,
+
+  // Islands per cluster
+  islandsPerCluster: 40,
 };
 
 // =============================================================================
@@ -848,18 +850,26 @@ export function calculateStorageCapacity(warehouseLevel: number): number {
 }
 
 /**
- * Calculate flight time between two coordinates
+ * Calculate flight time between two coordinates (X/Y system)
+ *
+ * @param x1 - Start X coordinate
+ * @param y1 - Start Y coordinate
+ * @param x2 - End X coordinate
+ * @param y2 - End Y coordinate
+ * @param shipSpeed - Ship speed (units per minute)
+ * @returns Flight time in minutes
  */
 export function calculateFlightTime(
-  fromSector: number,
-  fromIsland: number,
-  toSector: number,
-  toIsland: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
   shipSpeed: number
 ): number {
-  const distance =
-    Math.abs(fromSector - toSector) * MAP_CONFIG.sectorDistance +
-    Math.abs(fromIsland - toIsland) * MAP_CONFIG.islandDistance;
+  // Euclidean distance (Pythagorean theorem)
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const distance = Math.sqrt(dx * dx + dy * dy);
 
   return Math.ceil(distance / shipSpeed);  // Minutes
 }

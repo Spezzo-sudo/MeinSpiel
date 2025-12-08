@@ -8,13 +8,14 @@ import { prisma } from '../db';
 import {
   UNIVERSE_SPEEDS,
   UNIVERSE_SPEED_CONFIG,
-  MAP_CONFIG,
-  ISLAND_TYPES,
-  determineIslandType,
   STARTING_RESOURCES,
   RESOURCES,
   type UniverseSpeed,
 } from './gameConfig';
+import {
+  generateArchipelagoMap,
+  generateAdditionalCluster,
+} from './mapGenerator';
 
 // =============================================================================
 // TYPES
@@ -39,8 +40,8 @@ export interface UniverseJoinResult {
   };
   island: {
     id: string;
-    sector: number;
-    position: number;
+    x: number;
+    y: number;
     type: string;
   };
 }
@@ -234,8 +235,8 @@ export async function joinUniverse(
       },
       island: {
         id: result.island.id,
-        sector: result.island.sector,
-        position: result.island.position,
+        x: result.island.x,
+        y: result.island.y,
         type: result.island.type,
       },
     },
@@ -307,68 +308,55 @@ export async function getPlayerInUniverse(userId: string, universeId: string) {
 
 /**
  * Generate initial islands for a new universe
+ * Using the new archipelago algorithm with X/Y coordinates
  */
 async function generateInitialIslands(universeId: string) {
-  const islands = [];
+  // Generate the archipelago map in memory
+  const generatedIslands = generateArchipelagoMap();
 
-  // Generate islands for the first few sectors
-  for (let sector = 1; sector <= 3; sector++) {
-    for (let position = 1; position <= 50; position++) {
-      const seed = sector * 1000 + position;
-      const type = determineIslandType(seed);
+  // Add universe ID to each island
+  const islandsToSave = generatedIslands.map(island => ({
+    universeId,
+    x: island.x,
+    y: island.y,
+    type: island.type,
+    name: island.name,
+  }));
 
-      islands.push({
-        universeId,
-        sector,
-        position,
-        type,
-      });
-    }
-  }
+  // Batch insert into database (very performant with SQL databases)
+  await prisma.island.createMany({ data: islandsToSave });
 
-  await prisma.island.createMany({ data: islands });
+  console.log(`Generated ${islandsToSave.length} islands for universe ${universeId}`);
 }
 
 /**
  * Generate more islands when needed
+ * Creates a new cluster in an empty region of the map
  */
 async function generateMoreIslands(universeId: string) {
-  // Find the highest sector with islands
-  const lastIsland = await prisma.island.findFirst({
+  // Get all existing islands to avoid overlap
+  const existingIslands = await prisma.island.findMany({
     where: { universeId },
-    orderBy: [{ sector: 'desc' }, { position: 'desc' }],
+    select: { x: true, y: true },
   });
 
-  const startSector = lastIsland ? lastIsland.sector : 1;
-  const startPosition = lastIsland ? lastIsland.position + 1 : 1;
+  // Generate a new cluster
+  const newIslands = generateAdditionalCluster(existingIslands);
 
-  const islands = [];
-  let sector = startSector;
-  let position = startPosition;
-
-  // Generate 50 more islands
-  for (let i = 0; i < 50; i++) {
-    if (position > MAP_CONFIG.islandsPerSector) {
-      sector++;
-      position = 1;
-    }
-
-    const seed = sector * 1000 + position;
-    const type = determineIslandType(seed);
-
-    islands.push({
-      universeId,
-      sector,
-      position,
-      type,
-    });
-
-    position++;
-  }
+  // Add universe ID
+  const islandsToSave = newIslands.map(island => ({
+    universeId,
+    x: island.x,
+    y: island.y,
+    type: island.type,
+    name: island.name,
+  }));
 
   await prisma.island.createMany({
-    data: islands,
+    data: islandsToSave,
   });
+
+  console.log(`Generated ${islandsToSave.length} additional islands for universe ${universeId}`);
 }
 
 /**
@@ -380,7 +368,7 @@ async function findAvailableIsland(universeId: string) {
       universeId,
       playerId: null,
     },
-    orderBy: [{ sector: 'asc' }, { position: 'asc' }],
+    orderBy: [{ x: 'asc' }, { y: 'asc' }],
   });
 }
 
