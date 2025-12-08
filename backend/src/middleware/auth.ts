@@ -1,13 +1,16 @@
 import { NextFunction, Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
+import jwt, { SignOptions } from 'jsonwebtoken';
 import { env } from '../config';
 
 export interface AuthenticatedRequest extends Request {
   userId?: string;
 }
 
-export function signToken(userId: string) {
-  return jwt.sign({ sub: userId }, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN });
+export function signToken(userId: string): string {
+  // JWT expiresIn accepts strings like '1h', '2d', etc.
+  return jwt.sign({ sub: userId }, env.JWT_SECRET, {
+    expiresIn: env.JWT_EXPIRES_IN as SignOptions['expiresIn']
+  });
 }
 
 export function authRequired(req: AuthenticatedRequest, res: Response, next: NextFunction) {

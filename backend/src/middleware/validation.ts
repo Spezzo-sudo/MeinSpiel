@@ -16,3 +16,6 @@ export function validateBody<T>(schema: z.ZodSchema<T>) {
     return next();
   };
 }
+
+// Alias for validate
+export const validate = validateBody;

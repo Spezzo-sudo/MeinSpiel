@@ -1,4 +1,6 @@
 // Prisma schema for MeinSpiel backend
+// Himmelsschmiede - Steampunk Sky Islands Strategy Game
+//
 // Default datasource uses SQLite for local dev/tests; change provider/URL for Postgres in production.
 datasource db {
   provider = "sqlite"
@@ -9,6 +11,10 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// =============================================================================
+// AUTH & USER
+// =============================================================================
+
 model User {
   id            String        @id @default(uuid())
   email         String        @unique
@@ -16,9 +22,18 @@ model User {
   displayName   String
   avatarUrl     String?
   createdAt     DateTime      @default(now())
+
+  // Lobby relations (for match-based games)
   memberships   LobbyMember[]
   hostedLobbies Lobby[]       @relation("LobbyHost")
+
+  // Universe relations (for persistent world games)
+  players       Player[]
 }
+
+// =============================================================================
+// LOBBY SYSTEM (Match-based games)
+// =============================================================================
 
 model Lobby {
   id         String        @id @default(uuid())
@@ -26,7 +41,7 @@ model Lobby {
   hostId     String
   host       User          @relation("LobbyHost", fields: [hostId], references: [id], onDelete: Cascade)
   maxPlayers Int
-  status     String        @default("open")
+  status     String        @default("open") // "open" | "started" | "finished"
   mapSeed    String?
   createdAt  DateTime      @default(now())
   startedAt  DateTime?
@@ -34,13 +49,269 @@ model Lobby {
 }
 
 model LobbyMember {
-  id       String     @id @default(uuid())
+  id       String   @id @default(uuid())
   lobbyId  String
   userId   String
-  lobby    Lobby      @relation(fields: [lobbyId], references: [id], onDelete: Cascade)
-  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  joinedAt DateTime   @default(now())
-  role     String     @default("member")
+  lobby    Lobby    @relation(fields: [lobbyId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt DateTime @default(now())
+  role     String   @default("member") // "host" | "member"
 
   @@unique([lobbyId, userId])
+}
+
+// =============================================================================
+// UNIVERSE SYSTEM (Persistent world games - Himmelsschmiede)
+// =============================================================================
+
+model Universe {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  speed       String   @default("normal") // "slow" | "normal" | "fast" | "blitz"
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  // Universe configuration stored as JSON for flexibility
+  settings    String   @default("{}") // JSON: { pvpEnabled: true, ... }
+
+  players     Player[]
+  islands     Island[]
+}
+
+model Player {
+  id           String   @id @default(uuid())
+  userId       String
+  universeId   String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  universe     Universe @relation(fields: [universeId], references: [id], onDelete: Cascade)
+
+  // Resources (stored as Float for precision during calculations)
+  cloudOre     Float    @default(500)   // Wolkenerz
+  aetherSteam  Float    @default(500)   // Ätherdampf
+  copperCog    Float    @default(0)     // Kupferzahn
+  skyWood      Float    @default(300)   // Himmelsholz
+
+  // Player stats
+  points       Int      @default(0)
+  isActive     Boolean  @default(true)
+  lastActivity DateTime @default(now())
+
+  // Timestamp for lazy resource calculation
+  resourcesUpdatedAt DateTime @default(now())
+
+  createdAt    DateTime @default(now())
+
+  // Relations
+  islands      Island[]
+  buildings    Building[]
+  buildQueue   BuildQueue[]
+  ships        Ship[]
+  fleetMissions FleetMission[] @relation("FleetOwner")
+
+  // A user can only have one player per universe
+  @@unique([userId, universeId])
+}
+
+// =============================================================================
+// MAP SYSTEM
+// =============================================================================
+
+model Island {
+  id          String   @id @default(uuid())
+  universeId  String
+  universe    Universe @relation(fields: [universeId], references: [id], onDelete: Cascade)
+
+  // Coordinates: Sector:Island (e.g., 1:127)
+  sector      Int
+  position    Int
+
+  // Island properties
+  name        String?
+  type        String   @default("standard") // "standard" | "ore_rich" | "misty" | "forested" | "forge"
+
+  // Owner (null = uncolonized)
+  playerId    String?
+  player      Player?  @relation(fields: [playerId], references: [id], onDelete: SetNull)
+
+  colonizedAt DateTime?
+  createdAt   DateTime @default(now())
+
+  // Buildings on this island
+  buildings   Building[]
+
+  // Unique position per universe
+  @@unique([universeId, sector, position])
+}
+
+// =============================================================================
+// BUILDING SYSTEM
+// =============================================================================
+
+model Building {
+  id        String   @id @default(uuid())
+  playerId  String
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  // Building location
+  islandId  String
+  island    Island   @relation(fields: [islandId], references: [id], onDelete: Cascade)
+
+  // Building type from gameConfig.ts
+  type      String   // "ore_extractor" | "cloud_catcher" | "command_center" | etc.
+  level     Int      @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Only one building of each type per island
+  @@unique([islandId, type])
+}
+
+model BuildQueue {
+  id           String   @id @default(uuid())
+  playerId     String
+  player       Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  // What is being built
+  islandId     String
+  buildingType String
+  targetLevel  Int
+
+  // Timing
+  startedAt    DateTime @default(now())
+  completesAt  DateTime
+
+  // Status
+  status       String   @default("building") // "building" | "completed" | "cancelled"
+}
+
+// =============================================================================
+// SHIP & FLEET SYSTEM
+// =============================================================================
+
+model Ship {
+  id        String   @id @default(uuid())
+  playerId  String
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  // Ship type from gameConfig.ts
+  type      String   // "cloud_barge" | "scout" | "gunboat" | etc.
+  count     Int      @default(1)
+
+  // Location (null = in fleet mission)
+  islandId  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Aggregate ships of same type per player/island
+  @@unique([playerId, islandId, type])
+}
+
+model FleetMission {
+  id           String   @id @default(uuid())
+
+  // Owner
+  playerId     String
+  player       Player   @relation("FleetOwner", fields: [playerId], references: [id], onDelete: Cascade)
+
+  // Mission details
+  missionType  String   // "transport" | "attack" | "spy" | "colonize" | "return"
+  status       String   @default("traveling") // "traveling" | "returning" | "completed"
+
+  // Coordinates
+  fromSector   Int
+  fromPosition Int
+  toSector     Int
+  toPosition   Int
+
+  // Fleet composition stored as JSON: { "scout": 5, "gunboat": 3 }
+  ships        String
+
+  // Cargo (resources being transported)
+  cargoOre     Float    @default(0)
+  cargoSteam   Float    @default(0)
+  cargoCog     Float    @default(0)
+  cargoWood    Float    @default(0)
+
+  // Timing
+  departedAt   DateTime @default(now())
+  arrivesAt    DateTime
+  returnsAt    DateTime?
+
+  createdAt    DateTime @default(now())
+}
+
+// =============================================================================
+// RESEARCH SYSTEM (Phase 2)
+// =============================================================================
+
+model Research {
+  id        String   @id @default(uuid())
+  playerId  String
+  type      String   // "pressure_boiler" | "ore_refinement" | etc.
+  level     Int      @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([playerId, type])
+}
+
+model ResearchQueue {
+  id           String   @id @default(uuid())
+  playerId     String
+  researchType String
+  targetLevel  Int
+  startedAt    DateTime @default(now())
+  completesAt  DateTime
+  status       String   @default("researching") // "researching" | "completed" | "cancelled"
+}
+
+// =============================================================================
+// MESSAGING SYSTEM
+// =============================================================================
+
+model Message {
+  id         String   @id @default(uuid())
+  senderId   String?  // null for system messages
+  receiverId String
+  subject    String
+  body       String
+  type       String   @default("personal") // "personal" | "combat_report" | "spy_report" | "system"
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([receiverId, createdAt])
+}
+
+// =============================================================================
+// ALLIANCE SYSTEM (Phase 3)
+// =============================================================================
+
+model Alliance {
+  id          String   @id @default(uuid())
+  universeId  String
+  name        String
+  tag         String   // Short tag like [ABC]
+  description String?
+  founderId   String
+  createdAt   DateTime @default(now())
+
+  members     AllianceMember[]
+
+  @@unique([universeId, name])
+  @@unique([universeId, tag])
+}
+
+model AllianceMember {
+  id         String   @id @default(uuid())
+  allianceId String
+  alliance   Alliance @relation(fields: [allianceId], references: [id], onDelete: Cascade)
+  playerId   String
+  role       String   @default("member") // "founder" | "officer" | "member"
+  joinedAt   DateTime @default(now())
+
+  @@unique([allianceId, playerId])
 }

@@ -4,6 +4,8 @@ import { logger } from './logger';
 import { authRouter } from './routes/auth';
 import { lobbiesRouter } from './routes/lobbies';
 import { meRouter } from './routes/me';
+import universesRouter from './routes/universes';
+import playerRouter from './routes/player';
 import { requestLoggerMiddleware } from './middleware/requestLogger';
 
 export function createApp() {
@@ -12,9 +14,16 @@ export function createApp() {
   app.use(requestLoggerMiddleware);
   app.use(express.json());
 
+  // Auth & User routes
   app.use('/auth', authRouter);
   app.use('/me', meRouter);
+
+  // Lobby routes (match-based games)
   app.use('/lobbies', lobbiesRouter);
+
+  // Game routes (Himmelsschmiede - persistent world)
+  app.use('/universes', universesRouter);
+  app.use('/player', playerRouter);
 
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok', env: env.NODE_ENV, timestamp: new Date().toISOString() });
