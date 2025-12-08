@@ -7,3 +7,4 @@ coverage
 backend/dev.db
 backend/test.db
 backend/prisma/*.db
+backend/prisma/*.db-journal

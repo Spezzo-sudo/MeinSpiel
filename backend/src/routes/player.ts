@@ -56,8 +56,8 @@ router.get('/:universeId', async (req: AuthenticatedRequest, res: Response) => {
         islands: {
           select: {
             id: true,
-            sector: true,
-            position: true,
+            x: true,
+            y: true,
             name: true,
             type: true,
           },
@@ -189,8 +189,8 @@ router.get('/:universeId/islands/:islandId', async (req: AuthenticatedRequest, r
     res.json({
       island: {
         id: island.id,
-        sector: island.sector,
-        position: island.position,
+        x: island.x,
+        y: island.y,
         name: island.name,
         type: island.type,
         colonizedAt: island.colonizedAt,

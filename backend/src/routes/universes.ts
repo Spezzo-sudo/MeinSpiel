@@ -18,6 +18,7 @@ import {
   serializeUniverse,
 } from '../game/universeService';
 import { UNIVERSE_SPEEDS } from '../game/gameConfig';
+import { prisma } from '../db';
 
 const router = Router();
 
@@ -166,6 +167,87 @@ router.get('/:id/player', authRequired, async (req: AuthenticatedRequest, res: R
 
     res.json({ player: result.player });
   } catch (error) {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/**
+ * GET /universes/:id/map
+ * Get map viewport (islands in a specific area)
+ *
+ * Query params:
+ * - minX: Minimum X coordinate (default: 0)
+ * - maxX: Maximum X coordinate (default: 100)
+ * - minY: Minimum Y coordinate (default: 0)
+ * - maxY: Maximum Y coordinate (default: 100)
+ *
+ * Returns all islands within the specified rectangle.
+ * Maximum viewport size is 200x200 to prevent database overload.
+ */
+router.get('/:id/map', authRequired, async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const minX = Number(req.query.minX) || 0;
+  const maxX = Number(req.query.maxX) || 100;
+  const minY = Number(req.query.minY) || 0;
+  const maxY = Number(req.query.maxY) || 100;
+
+  // Validate viewport size (prevent abuse)
+  if (maxX - minX > 200 || maxY - minY > 200) {
+    return res.status(400).json({
+      error: 'Viewport too large. Maximum size is 200x200.',
+    });
+  }
+
+  // Validate coordinates
+  if (minX < 0 || minY < 0 || maxX < minX || maxY < minY) {
+    return res.status(400).json({
+      error: 'Invalid coordinates',
+    });
+  }
+
+  try {
+    const islands = await prisma.island.findMany({
+      where: {
+        universeId: id,
+        x: { gte: minX, lte: maxX },
+        y: { gte: minY, lte: maxY },
+      },
+      select: {
+        id: true,
+        x: true,
+        y: true,
+        type: true,
+        name: true,
+        colonizedAt: true,
+        // Only send player info if island is colonized
+        player: {
+          select: {
+            id: true,
+            points: true,
+            user: {
+              select: {
+                displayName: true,
+              },
+            },
+          },
+        },
+      },
+      // Limit to prevent abuse
+      take: 1000,
+    });
+
+    res.json({
+      viewport: {
+        minX,
+        maxX,
+        minY,
+        maxY,
+      },
+      islands,
+      count: islands.length,
+    });
+  } catch (error) {
+    console.error('Map fetch error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

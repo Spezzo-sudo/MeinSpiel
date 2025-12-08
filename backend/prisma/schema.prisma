@@ -114,7 +114,7 @@ model Player {
 }
 
 // =============================================================================
-// MAP SYSTEM
+// MAP SYSTEM (X/Y Coordinate System for persistent world)
 // =============================================================================
 
 model Island {
@@ -122,15 +122,16 @@ model Island {
   universeId  String
   universe    Universe @relation(fields: [universeId], references: [id], onDelete: Cascade)
 
-  // Coordinates: Sector:Island (e.g., 1:127)
-  sector      Int
-  position    Int
+  // Coordinates: X/Y System for spatial positioning
+  // Allows for real distance calculation and organic map layout
+  x           Int
+  y           Int
 
   // Island properties
   name        String?
   type        String   @default("standard") // "standard" | "ore_rich" | "misty" | "forested" | "forge"
 
-  // Owner (null = uncolonized)
+  // Owner (null = uncolonized / free building spot)
   playerId    String?
   player      Player?  @relation(fields: [playerId], references: [id], onDelete: SetNull)
 
@@ -140,8 +141,11 @@ model Island {
   // Buildings on this island
   buildings   Building[]
 
-  // Unique position per universe
-  @@unique([universeId, sector, position])
+  // No two islands on the same position in the same universe
+  @@unique([universeId, x, y])
+
+  // Index for fast viewport queries (e.g., "show all from x=100 to x=200")
+  @@index([universeId, x, y])
 }
 
 // =============================================================================
@@ -220,11 +224,11 @@ model FleetMission {
   missionType  String   // "transport" | "attack" | "spy" | "colonize" | "return"
   status       String   @default("traveling") // "traveling" | "returning" | "completed"
 
-  // Coordinates
-  fromSector   Int
-  fromPosition Int
-  toSector     Int
-  toPosition   Int
+  // Coordinates (X/Y System)
+  fromX        Int
+  fromY        Int
+  toX          Int
+  toY          Int
 
   // Fleet composition stored as JSON: { "scout": 5, "gunboat": 3 }
   ships        String
